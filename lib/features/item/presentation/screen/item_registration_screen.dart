@@ -394,7 +394,7 @@ class _ItemRegistrationScreenState
         title: _titleCtrl.text.trim(),
         description: _descCtrl.text.trim(),
         images: _images,
-        categoryId: kCategoryNameToId[_selectedCategory] ?? 99,
+        categoryId: kCategoryNameToId[_selectedCategory] ?? 6,
         startPrice: int.parse(_startPriceCtrl.text),
         instantPrice: _useInstantPrice
             ? int.tryParse(_instantPriceCtrl.text)

@@ -152,7 +152,7 @@ const Map<int, String> kCategoryIdToName = {
   3: '뷰티·헬스',
   4: '취미·게임',
   5: '도서',
-  99: '기타',
+  6: '기타',
 };
 
 const Map<String, int> kCategoryNameToId = {
@@ -161,5 +161,5 @@ const Map<String, int> kCategoryNameToId = {
   '뷰티·헬스': 3,
   '취미·게임': 4,
   '도서': 5,
-  '기타': 99,
+  '기타': 6,
 };
