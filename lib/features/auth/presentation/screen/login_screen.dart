@@ -1,21 +1,26 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../../core/sync/pending_geo_sync.dart';
+import '../provider/auth_providers.dart';
 
-class LoginScreen extends StatefulWidget {
+class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
   @override
-  State<LoginScreen> createState() => _LoginScreenState();
+  ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen>
+class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
   late TabController _tabController;
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
   final _nicknameCtrl = TextEditingController();
   bool _obscurePassword = true;
+  bool _busy = false;
 
   @override
   void initState() {
@@ -32,13 +37,67 @@ class _LoginScreenState extends State<LoginScreen>
     super.dispose();
   }
 
+  Future<void> _onLogin() async {
+    if (_busy) return;
+    final email = _emailCtrl.text.trim();
+    final pw = _passwordCtrl.text;
+    if (email.isEmpty || pw.isEmpty) {
+      _showError('이메일과 비밀번호를 입력해 주세요');
+      return;
+    }
+    setState(() => _busy = true);
+    final ok = await ref
+        .read(authControllerProvider.notifier)
+        .login(email: email, password: pw);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) {
+      await trySyncPendingLocation(ref);
+      if (!mounted) return;
+      context.go('/home');
+    } else {
+      final err = ref.read(authControllerProvider).error;
+      _showError(err is ApiException ? err.message : '로그인에 실패했습니다');
+    }
+  }
+
+  Future<void> _onRegister() async {
+    if (_busy) return;
+    final email = _emailCtrl.text.trim();
+    final pw = _passwordCtrl.text;
+    final nick = _nicknameCtrl.text.trim();
+    if (email.isEmpty || pw.length < 8 || nick.isEmpty) {
+      _showError('이메일, 비밀번호(8자+), 닉네임을 모두 입력해 주세요');
+      return;
+    }
+    setState(() => _busy = true);
+    final ok = await ref
+        .read(authControllerProvider.notifier)
+        .register(email: email, password: pw, nickname: nick);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) {
+      await trySyncPendingLocation(ref);
+      if (!mounted) return;
+      context.go('/home');
+    } else {
+      final err = ref.read(authControllerProvider).error;
+      _showError(err is ApiException ? err.message : '회원가입에 실패했습니다');
+    }
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Column(
         children: [
-          // 그라디언트 헤더
           Container(
             width: double.infinity,
             decoration: const BoxDecoration(
@@ -75,8 +134,6 @@ class _LoginScreenState extends State<LoginScreen>
                             color: Colors.white.withValues(alpha: 0.7),
                             fontSize: 14)),
                     const SizedBox(height: 24),
-
-                    // 탭바
                     Container(
                       height: 44,
                       decoration: BoxDecoration(
@@ -109,8 +166,6 @@ class _LoginScreenState extends State<LoginScreen>
               ),
             ),
           ),
-
-          // 폼 영역
           Expanded(
             child: TabBarView(
               controller: _tabController,
@@ -155,9 +210,10 @@ class _LoginScreenState extends State<LoginScreen>
           ),
           const SizedBox(height: 28),
           _GradientButton(
-              label: '로그인', onTap: () => context.go('/home')),
+              label: _busy ? '로그인 중...' : '로그인',
+              onTap: _busy ? null : _onLogin),
           const SizedBox(height: 16),
-          Text('아직 계정이 없으신가요?',
+          const Text('아직 계정이 없으신가요?',
               style: TextStyle(
                   color: AppColors.textSecondary, fontSize: 13)),
           TextButton(
@@ -212,9 +268,10 @@ class _LoginScreenState extends State<LoginScreen>
           ),
           const SizedBox(height: 28),
           _GradientButton(
-              label: '가입하기', onTap: () => context.go('/home')),
+              label: _busy ? '가입 중...' : '가입하기',
+              onTap: _busy ? null : _onRegister),
           const SizedBox(height: 16),
-          Text('이미 계정이 있으신가요?',
+          const Text('이미 계정이 있으신가요?',
               style: TextStyle(
                   color: AppColors.textSecondary, fontSize: 13)),
           TextButton(
@@ -297,7 +354,7 @@ class _InputField extends StatelessWidget {
 
 class _GradientButton extends StatelessWidget {
   final String label;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _GradientButton({required this.label, required this.onTap});
 
@@ -305,27 +362,30 @@ class _GradientButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(vertical: 17),
-        decoration: BoxDecoration(
-          gradient: AppColors.gradientPrimary,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: AppColors.primary.withValues(alpha: 0.4),
-              blurRadius: 16,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: Text(
-          label,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w800),
+      child: Opacity(
+        opacity: onTap == null ? 0.6 : 1.0,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 17),
+          decoration: BoxDecoration(
+            gradient: AppColors.gradientPrimary,
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [
+              BoxShadow(
+                color: AppColors.primary.withValues(alpha: 0.4),
+                blurRadius: 16,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 16,
+                fontWeight: FontWeight.w800),
+          ),
         ),
       ),
     );

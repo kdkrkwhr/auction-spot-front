@@ -1,16 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../home/presentation/provider/home_providers.dart';
+import '../../data/item_models.dart';
+import '../../data/item_repository.dart';
+import '../../../storage/data/storage_repository.dart';
 
-class ItemRegistrationScreen extends StatefulWidget {
+class ItemRegistrationScreen extends ConsumerStatefulWidget {
   const ItemRegistrationScreen({super.key});
 
   @override
-  State<ItemRegistrationScreen> createState() => _ItemRegistrationScreenState();
+  ConsumerState<ItemRegistrationScreen> createState() =>
+      _ItemRegistrationScreenState();
 }
 
-class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
+class _ItemRegistrationScreenState
+    extends ConsumerState<ItemRegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _titleCtrl = TextEditingController();
   final _descCtrl = TextEditingController();
@@ -18,8 +27,9 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
   final _instantPriceCtrl = TextEditingController();
   String _selectedCategory = '전자기기';
   bool _useInstantPrice = false;
-
-  final _categories = ['전자기기', '의류·잡화', '뷰티·헬스', '취미·게임', '도서', '기타'];
+  bool _busy = false;
+  bool _uploadBusy = false;
+  final List<String> _images = [];
 
   bool get _isRegistrationTime {
     final now = DateTime.now();
@@ -50,9 +60,9 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: TextButton(
-              onPressed: _submit,
-              child: const Text('완료',
-                  style: TextStyle(
+              onPressed: _busy ? null : _submit,
+              child: Text(_busy ? '등록 중...' : '완료',
+                  style: const TextStyle(
                       color: AppColors.primary,
                       fontWeight: FontWeight.w700)),
             ),
@@ -66,20 +76,29 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // 사진 영역
               _SectionLabel(label: '사진', required: false),
               SizedBox(
                 height: 96,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    _AddImageButton(onTap: () {}),
+                    _AddImageButton(
+                      label: _uploadBusy ? '업로드…' : '갤러리',
+                      icon: Icons.photo_library_outlined,
+                      onTap: (_busy || _uploadBusy)
+                          ? null
+                          : _pickFromGallery,
+                    ),
+                    _AddImageButton(
+                      label: 'URL',
+                      icon: Icons.link,
+                      onTap: _busy ? null : _addImageUrl,
+                    ),
+                    ..._images.map((url) => _ImageThumb(url: url)),
                   ],
                 ),
               ),
               const SizedBox(height: 20),
-
-              // 상품명
               _SectionLabel(label: '상품명'),
               TextFormField(
                 controller: _titleCtrl,
@@ -89,20 +108,19 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                     v?.isEmpty == true ? '상품명을 입력해 주세요' : null,
               ),
               const SizedBox(height: 16),
-
-              // 카테고리
               _SectionLabel(label: '카테고리'),
               SizedBox(
                 height: 40,
                 child: ListView.separated(
                   scrollDirection: Axis.horizontal,
-                  itemCount: _categories.length,
+                  itemCount: kCategoryNameToId.length,
                   separatorBuilder: (_, __) => const SizedBox(width: 8),
                   itemBuilder: (_, i) {
-                    final selected = _categories[i] == _selectedCategory;
+                    final name = kCategoryNameToId.keys.elementAt(i);
+                    final selected = name == _selectedCategory;
                     return GestureDetector(
                       onTap: () =>
-                          setState(() => _selectedCategory = _categories[i]),
+                          setState(() => _selectedCategory = name),
                       child: AnimatedContainer(
                         duration: const Duration(milliseconds: 150),
                         padding: const EdgeInsets.symmetric(
@@ -118,7 +136,7 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                                 : AppColors.border,
                           ),
                         ),
-                        child: Text(_categories[i],
+                        child: Text(name,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -132,8 +150,6 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-
-              // 설명
               _SectionLabel(label: '상세 설명'),
               TextFormField(
                 controller: _descCtrl,
@@ -144,8 +160,6 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                     v?.isEmpty == true ? '설명을 입력해 주세요' : null,
               ),
               const SizedBox(height: 16),
-
-              // 시작가
               _SectionLabel(label: '시작가'),
               TextFormField(
                 controller: _startPriceCtrl,
@@ -163,8 +177,6 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                 },
               ),
               const SizedBox(height: 16),
-
-              // 즉시 낙찰가 옵션
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -195,10 +207,10 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                               color: Colors.white, size: 18),
                         ),
                         const SizedBox(width: 12),
-                        Column(
+                        const Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text('즉시 낙찰가',
+                            Text('즉시 낙찰가',
                                 style: TextStyle(
                                     fontWeight: FontWeight.w700,
                                     color: AppColors.textPrimary)),
@@ -240,32 +252,32 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
                   ],
                 ),
               ),
-
               const SizedBox(height: 32),
-
-              // 등록 버튼
               GestureDetector(
-                onTap: _submit,
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 17),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.gradientPrimary,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: AppColors.primary.withValues(alpha: 0.4),
-                        blurRadius: 16,
-                        offset: const Offset(0, 6),
-                      ),
-                    ],
+                onTap: _busy ? null : _submit,
+                child: Opacity(
+                  opacity: _busy ? 0.6 : 1.0,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 17),
+                    decoration: BoxDecoration(
+                      gradient: AppColors.gradientPrimary,
+                      borderRadius: BorderRadius.circular(16),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.primary.withValues(alpha: 0.4),
+                          blurRadius: 16,
+                          offset: const Offset(0, 6),
+                        ),
+                      ],
+                    ),
+                    child: Text(_busy ? '등록 중...' : '오늘 경매에 등록하기',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800)),
                   ),
-                  child: const Text('오늘 경매에 등록하기',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w800)),
                 ),
               ),
             ],
@@ -302,14 +314,111 @@ class _ItemRegistrationScreenState extends State<ItemRegistrationScreen> {
     );
   }
 
-  void _submit() {
-    if (!_formKey.currentState!.validate()) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('물품이 등록됐습니다. 오늘 19시 경매를 기다려 주세요!'),
+  Future<void> _pickFromGallery() async {
+    if (_busy || _uploadBusy) return;
+    final picker = ImagePicker();
+    final x = await picker.pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 2048,
+      imageQuality: 85,
+    );
+    if (!mounted || x == null) return;
+    setState(() => _uploadBusy = true);
+    try {
+      final bytes = await x.readAsBytes();
+      final dot = x.path.lastIndexOf('.');
+      final ext = dot >= 0 ? x.path.substring(dot).toLowerCase() : '.jpg';
+      final filename =
+          'item_${DateTime.now().millisecondsSinceEpoch}$ext';
+      final url = await ref
+          .read(storageRepositoryProvider)
+          .uploadItemImage(bytes, filename);
+      setState(() => _images.add(url));
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('업로드 실패: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _uploadBusy = false);
+    }
+  }
+
+  Future<void> _addImageUrl() async {
+    final ctrl = TextEditingController();
+    final url = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('이미지 URL 추가'),
+        content: TextField(
+          controller: ctrl,
+          decoration: const InputDecoration(hintText: 'https://...'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('취소'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('추가'),
+          ),
+        ],
       ),
     );
-    context.go('/home');
+    if (url != null && url.isNotEmpty) {
+      setState(() => _images.add(url));
+    }
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    if (!_formKey.currentState!.validate()) return;
+    if (_images.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('이미지를 1장 이상 추가해 주세요')),
+      );
+      return;
+    }
+    setState(() => _busy = true);
+    final repo = ref.read(itemRepositoryProvider);
+    try {
+      await repo.create(
+        title: _titleCtrl.text.trim(),
+        description: _descCtrl.text.trim(),
+        images: _images,
+        categoryId: kCategoryNameToId[_selectedCategory] ?? 99,
+        startPrice: int.parse(_startPriceCtrl.text),
+        instantPrice: _useInstantPrice
+            ? int.tryParse(_instantPriceCtrl.text)
+            : null,
+      );
+      if (!mounted) return;
+      ref.invalidate(neighborhoodItemsProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('물품이 등록됐습니다. 오늘 19시 경매를 기다려 주세요!')),
+      );
+      context.go('/home');
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('등록 실패: $e')),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 }
 
@@ -342,8 +451,14 @@ class _SectionLabel extends StatelessWidget {
 }
 
 class _AddImageButton extends StatelessWidget {
-  final VoidCallback onTap;
-  const _AddImageButton({required this.onTap});
+  final String label;
+  final IconData icon;
+  final VoidCallback? onTap;
+  const _AddImageButton({
+    required this.label,
+    required this.icon,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -360,15 +475,40 @@ class _AddImageButton extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const Icon(Icons.add_photo_alternate_outlined,
-                size: 28, color: AppColors.textTertiary),
+            Icon(icon, size: 28, color: AppColors.textTertiary),
             const SizedBox(height: 6),
-            const Text('사진 추가',
-                style: TextStyle(
+            Text(label,
+                style: const TextStyle(
                     fontSize: 11,
                     color: AppColors.textTertiary,
                     fontWeight: FontWeight.w500)),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImageThumb extends StatelessWidget {
+  final String url;
+  const _ImageThumb({required this.url});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 96, height: 96,
+      margin: const EdgeInsets.only(right: 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(16),
+        color: AppColors.surfaceHigh,
+      ),
+      clipBehavior: Clip.hardEdge,
+      child: Image.network(
+        url,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => const Center(
+          child: Icon(Icons.broken_image_outlined,
+              color: AppColors.textTertiary),
         ),
       ),
     );

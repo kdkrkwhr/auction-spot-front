@@ -26,6 +26,9 @@ Desktop.ini
 .vscode/
 *.code-workspace
 
+# Claude Code (로컬 설정)
+.claude/
+
 # Flutter / Dart / Pub
 **/doc/api/
 **/ios/Flutter/.last_build_id
@@ -85,8 +88,8 @@ ios/Runner/GoogleService-Info.plist
 **/ios/**/DerivedData/
 
 # macOS
-macos/Flutter/ephemeral/
-macos/Flutter/GeneratedPluginRegistrant.swift
+**/macos/Flutter/ephemeral/
+**/macos/Flutter/GeneratedPluginRegistrant.swift
 
 # Web
 /web/.dart_tool/

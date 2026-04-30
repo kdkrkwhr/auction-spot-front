@@ -1,46 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import '../../../../shared/mock/mock_data.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/constants/app_constants.dart';
+import '../../../../core/network/api_exception.dart';
+import '../provider/auction_providers.dart';
 
-class AuctionLiveScreen extends StatefulWidget {
+class AuctionLiveScreen extends ConsumerStatefulWidget {
   final int auctionId;
   const AuctionLiveScreen({super.key, required this.auctionId});
 
   @override
-  State<AuctionLiveScreen> createState() => _AuctionLiveScreenState();
+  ConsumerState<AuctionLiveScreen> createState() => _AuctionLiveScreenState();
 }
 
-class _AuctionLiveScreenState extends State<AuctionLiveScreen>
+class _AuctionLiveScreenState extends ConsumerState<AuctionLiveScreen>
     with TickerProviderStateMixin {
   final _formatter = NumberFormat('#,###');
-  int _currentPrice = 340000;
-  int _timeRemaining = 47;
-  final int _totalTime = 60;
-  bool _isExtended = true;
   final _bidCtrl = TextEditingController();
-
-  late AnimationController _priceAnimCtrl;
-  late Animation<double> _priceAnim;
+  late final AnimationController _priceAnimCtrl;
+  late final Animation<double> _priceAnim;
+  int? _lastSeenPrice;
 
   @override
   void initState() {
     super.initState();
-    _bidCtrl.text = (_currentPrice + 500).toString();
     _priceAnimCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 400));
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
     _priceAnim =
         CurvedAnimation(parent: _priceAnimCtrl, curve: Curves.elasticOut);
-    _startTimer();
-  }
-
-  void _startTimer() async {
-    await Future.delayed(const Duration(seconds: 1));
-    if (!mounted) return;
-    if (_timeRemaining > 0) {
-      setState(() => _timeRemaining--);
-      _startTimer();
-    }
   }
 
   @override
@@ -52,261 +42,311 @@ class _AuctionLiveScreenState extends State<AuctionLiveScreen>
 
   @override
   Widget build(BuildContext context) {
-    final item = mockItems.first;
-    final isUrgent = _timeRemaining <= 10;
+    final liveAsync =
+        ref.watch(liveAuctionControllerProvider(widget.auctionId));
 
     return Scaffold(
       backgroundColor: Colors.black,
-      body: Stack(
-        children: [
-          // 배경 이미지
-          Positioned.fill(
-            child: Image.network(
-              item.images.first,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) =>
-                  Container(color: const Color(0xFF0A0F1E)),
-            ),
+      body: liveAsync.when(
+        loading: () => const Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
+        error: (e, _) => Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Text('경매를 불러오지 못했어요\n$e',
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70)),
           ),
-
-          // 그라디언트 오버레이
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x44000000),
-                    Color(0xBB000000),
-                    Color(0xF0000000),
-                  ],
-                  stops: [0.1, 0.45, 1.0],
-                ),
-              ),
-            ),
-          ),
-
-          // 콘텐츠
-          SafeArea(
-            child: Column(
-              children: [
-                // 앱바
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 8),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => Navigator.pop(context),
-                        child: Container(
-                          width: 40, height: 40,
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.15),
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.2)),
-                          ),
-                          child: const Icon(Icons.arrow_back_ios_new_rounded,
-                              color: Colors.white, size: 18),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(item.title,
-                            style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16),
-                            overflow: TextOverflow.ellipsis),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.live,
-                          borderRadius: BorderRadius.circular(20),
-                          boxShadow: [
-                            BoxShadow(
-                              color: AppColors.live.withValues(alpha: 0.5),
-                              blurRadius: 10,
-                              offset: const Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: const Row(
-                          children: [
-                            Icon(Icons.circle, size: 7, color: Colors.white),
-                            SizedBox(width: 5),
-                            Text('LIVE',
-                                style: TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13)),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const Spacer(),
-
-                // 메인 정보 영역
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // 입찰 수 + 연장 배지
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.15)),
-                            ),
-                            child: Text('입찰 ${mockBids.length}회',
-                                style: const TextStyle(
-                                    color: Colors.white70, fontSize: 12)),
-                          ),
-                          if (_isExtended) ...[
-                            const SizedBox(width: 8),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: AppColors.orange.withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                    color: AppColors.orange
-                                        .withValues(alpha: 0.4)),
-                              ),
-                              child: const Text('⚡ 1분 연장 중',
-                                  style: TextStyle(
-                                      color: AppColors.orange,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
-                            ),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // 현재가
-                      const Text('현재가',
-                          style: TextStyle(
-                              color: Colors.white54, fontSize: 14)),
-                      const SizedBox(height: 4),
-                      ScaleTransition(
-                        scale: _priceAnim,
-                        child: Text(
-                          '${_formatter.format(_currentPrice)}원',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 40,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -1,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-
-                      // 최근 입찰 내역
-                      ...mockBids.take(3).map((bid) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 28, height: 28,
-                                  decoration: BoxDecoration(
-                                    gradient: AppColors.gradientPrimary,
-                                    borderRadius: BorderRadius.circular(8),
-                                  ),
-                                  child: Center(
-                                    child: Text(bid.bidderNickname[0],
-                                        style: const TextStyle(
-                                            fontSize: 11,
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w700)),
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(bid.bidderNickname,
-                                    style: const TextStyle(
-                                        color: Colors.white60,
-                                        fontSize: 13)),
-                                const Spacer(),
-                                Text('${_formatter.format(bid.price)}원',
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w700)),
-                              ],
-                            ),
-                          )),
-                      const SizedBox(height: 16),
-                    ],
-                  ),
-                ),
-
-                // 타이머 + 입찰 바
-                _BidBar(
-                  currentPrice: _currentPrice,
-                  instantPrice: item.instantPrice,
-                  timeRemaining: _timeRemaining,
-                  totalTime: _totalTime,
-                  isUrgent: isUrgent,
-                  formatter: _formatter,
-                  controller: _bidCtrl,
-                  onBid: _onBid,
-                  onInstantBid:
-                      item.instantPrice != null ? _onInstantBid : null,
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
+        data: _buildContent,
       ),
     );
   }
 
-  void _onBid() {
-    final price =
-        int.tryParse(_bidCtrl.text.replaceAll(',', ''));
-    if (price == null || price <= _currentPrice) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('현재가보다 높은 금액을 입력해 주세요'),
-          behavior: SnackBarBehavior.floating,
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          backgroundColor: AppColors.surfaceHigh,
-        ),
-      );
-      return;
+  Widget _buildContent(LiveAuctionState s) {
+    final detail = s.detail;
+    final currentPrice =
+        s.currentPrice ?? detail.currentPrice ?? detail.item.startPrice;
+
+    if (_lastSeenPrice != currentPrice) {
+      _lastSeenPrice = currentPrice;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _priceAnimCtrl.forward(from: 0);
+      });
+      if (_bidCtrl.text.isEmpty ||
+          int.tryParse(_bidCtrl.text) == null ||
+          (int.tryParse(_bidCtrl.text) ?? 0) <= currentPrice) {
+        _bidCtrl.text =
+            (currentPrice + AppConstants.minBidUnit).toString();
+      }
     }
-    setState(() {
-      _currentPrice = price;
-      _timeRemaining = 60;
-      _isExtended = true;
-      _bidCtrl.text = (price + 500).toString();
-    });
-    _priceAnimCtrl.forward(from: 0);
+
+    final isUrgent = s.timeRemaining <= 10;
+    final firstImage = detail.item.images.isNotEmpty
+        ? detail.item.images.first
+        : null;
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: firstImage != null
+              ? Image.network(
+                  firstImage,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) =>
+                      Container(color: const Color(0xFF0A0F1E)),
+                )
+              : Container(color: const Color(0xFF0A0F1E)),
+        ),
+        const Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x44000000),
+                  Color(0xBB000000),
+                  Color(0xF0000000),
+                ],
+                stops: [0.1, 0.45, 1.0],
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                    horizontal: 16, vertical: 8),
+                child: Row(
+                  children: [
+                    GestureDetector(
+                      onTap: () => Navigator.pop(context),
+                      child: Container(
+                        width: 40, height: 40,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                              color:
+                                  Colors.white.withValues(alpha: 0.2)),
+                        ),
+                        child: const Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            color: Colors.white, size: 18),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(detail.item.title,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 16),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.live,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: AppColors.live.withValues(alpha: 0.5),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.circle, size: 7, color: Colors.white),
+                          SizedBox(width: 5),
+                          Text('LIVE',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                                color:
+                                    Colors.white.withValues(alpha: 0.15)),
+                          ),
+                          child: Text('입찰 ${s.bids.length}회',
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 12)),
+                        ),
+                        if (s.isExtended) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: AppColors.orange
+                                  .withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                  color: AppColors.orange
+                                      .withValues(alpha: 0.4)),
+                            ),
+                            child: const Text('⚡ 1분 연장 중',
+                                style: TextStyle(
+                                    color: AppColors.orange,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600)),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text('현재가',
+                        style: TextStyle(
+                            color: Colors.white54, fontSize: 14)),
+                    const SizedBox(height: 4),
+                    ScaleTransition(
+                      scale: _priceAnim.drive(
+                        Tween<double>(begin: 0.95, end: 1.05),
+                      ),
+                      child: Text(
+                        '${_formatter.format(currentPrice)}원',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 40,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: -1,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    ...s.bids.take(3).map((bid) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 28, height: 28,
+                                decoration: BoxDecoration(
+                                  gradient: AppColors.gradientPrimary,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                      bid.bidderNickname.isNotEmpty
+                                          ? bid.bidderNickname[0]
+                                          : '?',
+                                      style: const TextStyle(
+                                          fontSize: 11,
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w700)),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(bid.bidderNickname,
+                                  style: const TextStyle(
+                                      color: Colors.white60,
+                                      fontSize: 13)),
+                              const Spacer(),
+                              Text(
+                                  '${_formatter.format(bid.price)}원',
+                                  style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700)),
+                            ],
+                          ),
+                        )),
+                    const SizedBox(height: 16),
+                  ],
+                ),
+              ),
+              _BidBar(
+                currentPrice: currentPrice,
+                instantPrice: detail.item.instantPrice,
+                timeRemaining: s.timeRemaining,
+                totalTime: AppConstants.extensionSeconds,
+                isUrgent: isUrgent,
+                formatter: _formatter,
+                controller: _bidCtrl,
+                onBid: () => _onBid(currentPrice),
+                onInstantBid: detail.item.instantPrice != null
+                    ? () => _onInstantBid(detail.item.instantPrice!)
+                    : null,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 
-  void _onInstantBid() {
-    showModalBottomSheet(
+  Future<void> _onBid(int currentPrice) async {
+    final price = int.tryParse(_bidCtrl.text.replaceAll(',', ''));
+    if (price == null || price <= currentPrice) {
+      _showError('현재가보다 높은 금액을 입력해 주세요');
+      return;
+    }
+    try {
+      await ref
+          .read(liveAuctionControllerProvider(widget.auctionId).notifier)
+          .placeBid(price);
+    } on ApiException catch (e) {
+      _showError(e.message);
+    } catch (e) {
+      _showError('입찰 실패: $e');
+    }
+  }
+
+  Future<void> _onInstantBid(int instantPrice) async {
+    final ok = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (_) => _InstantBidSheet(
-        instantPrice: mockItems.first.instantPrice!,
+        instantPrice: instantPrice,
         formatter: _formatter,
-        onConfirm: () => Navigator.pop(context),
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await ref
+          .read(liveAuctionControllerProvider(widget.auctionId).notifier)
+          .placeBid(instantPrice);
+    } on ApiException catch (e) {
+      _showError(e.message);
+    } catch (e) {
+      _showError('즉시 낙찰 실패: $e');
+    }
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        behavior: SnackBarBehavior.floating,
+        shape:
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        backgroundColor: AppColors.surfaceHigh,
       ),
     );
   }
@@ -337,7 +377,8 @@ class _BidBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final progress = timeRemaining / totalTime;
+    final progress =
+        totalTime == 0 ? 0.0 : (timeRemaining / totalTime).clamp(0.0, 1.0);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -386,7 +427,8 @@ class _BidBar extends StatelessWidget {
                   controller: controller,
                   keyboardType: TextInputType.number,
                   style: const TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w700),
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700),
                   decoration: InputDecoration(
                     suffixText: '원',
                     suffixStyle:
@@ -417,7 +459,6 @@ class _BidBar extends StatelessWidget {
               ),
             ],
           ),
-
           if (onInstantBid != null) ...[
             const SizedBox(height: 10),
             GestureDetector(
@@ -463,12 +504,10 @@ class _BidBar extends StatelessWidget {
 class _InstantBidSheet extends StatelessWidget {
   final int instantPrice;
   final NumberFormat formatter;
-  final VoidCallback onConfirm;
 
   const _InstantBidSheet({
     required this.instantPrice,
     required this.formatter,
-    required this.onConfirm,
   });
 
   @override
@@ -490,7 +529,8 @@ class _InstantBidSheet extends StatelessWidget {
               gradient: AppColors.gradientOrange,
               borderRadius: BorderRadius.circular(18),
             ),
-            child: const Icon(Icons.bolt_rounded, color: Colors.white, size: 28),
+            child: const Icon(Icons.bolt_rounded,
+                color: Colors.white, size: 28),
           ),
           const SizedBox(height: 16),
           const Text('즉시 낙찰',
@@ -510,7 +550,7 @@ class _InstantBidSheet extends StatelessWidget {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: () => Navigator.pop(context, false),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.textSecondary,
                     side: const BorderSide(color: AppColors.border),
@@ -524,7 +564,7 @@ class _InstantBidSheet extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: onConfirm,
+                  onPressed: () => Navigator.pop(context, true),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.orange,
                     minimumSize: const Size.fromHeight(50),

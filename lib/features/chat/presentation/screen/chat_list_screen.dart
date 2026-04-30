@@ -1,34 +1,74 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
-import '../../../../shared/mock/mock_data.dart';
+import '../../data/chat_models.dart';
+import '../provider/chat_providers.dart';
 
-class ChatListScreen extends StatelessWidget {
+class ChatListScreen extends ConsumerWidget {
   const ChatListScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final roomsAsync = ref.watch(chatRoomsProvider);
+
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(title: const Text('채팅')),
-      body: mockChatRooms.isEmpty
-          ? _EmptyState()
-          : ListView.separated(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              itemCount: mockChatRooms.length,
-              separatorBuilder: (_, __) =>
-                  const Divider(height: 1, indent: 90),
-              itemBuilder: (_, i) => _ChatRoomTile(
-                room: mockChatRooms[i],
-                onTap: () => context.push('/chat/${mockChatRooms[i].id}'),
-              ),
-            ),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(chatRoomsProvider);
+        },
+        child: roomsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (e, _) => ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(24),
+            children: [
+              Text('목록을 불러오지 못했어요\n$e',
+                  style: const TextStyle(color: AppColors.textSecondary)),
+            ],
+          ),
+          data: (rooms) => rooms.isEmpty
+              ? CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: const [
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(child: _EmptyState()),
+                    ),
+                  ],
+                )
+              : _RoomsList(rooms: rooms),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoomsList extends StatelessWidget {
+  final List<ChatRoomSummary> rooms;
+  const _RoomsList({required this.rooms});
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      itemCount: rooms.length,
+      separatorBuilder: (_, __) =>
+          const Divider(height: 1, indent: 90),
+      itemBuilder: (_, i) => _ChatRoomTile(
+        room: rooms[i],
+        onTap: () => context.push('/chat/${rooms[i].id}'),
+      ),
     );
   }
 }
 
 class _EmptyState extends StatelessWidget {
+  const _EmptyState();
   @override
   Widget build(BuildContext context) {
     return Center(
@@ -61,18 +101,28 @@ class _EmptyState extends StatelessWidget {
 }
 
 class _ChatRoomTile extends StatelessWidget {
-  final MockChatRoom room;
+  final ChatRoomSummary room;
   final VoidCallback onTap;
   const _ChatRoomTile({required this.room, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
-    final remaining = room.closedAt.difference(now);
-    final isUrgent = remaining.inHours < 2;
-    final remainingText = remaining.inHours > 0
-        ? '${remaining.inHours}시간 후 종료'
-        : '${remaining.inMinutes}분 후 종료';
+    final thumb = room.item.images.isNotEmpty ? room.item.images.first : '';
+
+    String remainingText = '';
+    bool isUrgent = false;
+    if (room.closedAt != null) {
+      final remaining = room.closedAt!.difference(DateTime.now());
+      isUrgent = remaining.inHours < 2;
+      remainingText = remaining.inHours > 0
+          ? '${remaining.inHours}시간 후 종료'
+          : '${remaining.inMinutes}분 후 종료';
+      if (remaining.isNegative) {
+        remainingText = '거래 종료';
+      }
+    }
+
+    final lastActivity = room.lastMessageAt ?? DateTime.now();
 
     return GestureDetector(
       onTap: onTap,
@@ -82,13 +132,12 @@ class _ChatRoomTile extends StatelessWidget {
             const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(
           children: [
-            // 썸네일
             Stack(
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: Image.network(
-                    room.itemImage,
+                    thumb,
                     width: 62, height: 62, fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => Container(
                       width: 62, height: 62,
@@ -120,7 +169,7 @@ class _ChatRoomTile extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(room.itemTitle,
+                        child: Text(room.item.title,
                             style: const TextStyle(
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textPrimary,
@@ -129,7 +178,7 @@ class _ChatRoomTile extends StatelessWidget {
                             overflow: TextOverflow.ellipsis),
                       ),
                       Text(
-                        DateFormat('HH:mm').format(room.lastMessageAt),
+                        DateFormat('HH:mm').format(lastActivity.toLocal()),
                         style: const TextStyle(
                             fontSize: 11,
                             color: AppColors.textTertiary),
@@ -140,60 +189,46 @@ class _ChatRoomTile extends StatelessWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: Text(room.lastMessage,
+                        child: Text(room.lastMessage ?? '',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: AppColors.textSecondary,
                                 fontSize: 13)),
                       ),
-                      if (room.unreadCount > 0) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text('${room.unreadCount}',
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700)),
-                        ),
-                      ],
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: isUrgent
-                          ? AppColors.liveLight
-                          : AppColors.orangeLight,
-                      borderRadius: BorderRadius.circular(6),
+                  if (remainingText.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: isUrgent
+                            ? AppColors.liveLight
+                            : AppColors.orangeLight,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.timer_outlined,
+                              size: 11,
+                              color: isUrgent
+                                  ? AppColors.live
+                                  : AppColors.orange),
+                          const SizedBox(width: 3),
+                          Text(remainingText,
+                              style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: isUrgent
+                                      ? AppColors.live
+                                      : AppColors.orange)),
+                        ],
+                      ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.timer_outlined,
-                            size: 11,
-                            color: isUrgent
-                                ? AppColors.live
-                                : AppColors.orange),
-                        const SizedBox(width: 3),
-                        Text(remainingText,
-                            style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: isUrgent
-                                    ? AppColors.live
-                                    : AppColors.orange)),
-                      ],
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),

@@ -1,223 +1,197 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../auth/presentation/provider/auth_providers.dart';
+import '../provider/user_providers.dart';
 
-class MyPageScreen extends StatelessWidget {
+class MyPageScreen extends ConsumerWidget {
   const MyPageScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final meAsync = ref.watch(meProvider);
+
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            child: Container(
-              decoration: const BoxDecoration(
-                gradient: AppColors.gradientPrimary,
-                borderRadius:
-                    BorderRadius.vertical(bottom: Radius.circular(28)),
-              ),
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
-                  child: Column(
-                    children: [
-                      const Row(
-                        children: [
-                          Text('마이페이지',
-                              style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w800)),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-
-                      // 프로필
-                      Row(
-                        children: [
-                          Stack(
-                            children: [
-                              Container(
-                                width: 68, height: 68,
-                                decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.2),
-                                  borderRadius: BorderRadius.circular(22),
-                                ),
-                                child: const Center(
-                                  child: Text('서',
-                                      style: TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 26,
-                                          fontWeight: FontWeight.w900)),
-                                ),
-                              ),
-                              Positioned(
-                                bottom: 0, right: 0,
-                                child: Container(
-                                  width: 24, height: 24,
-                                  decoration: BoxDecoration(
+      body: RefreshIndicator(
+        onRefresh: () async => ref.invalidate(meProvider),
+        child: CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              child: Container(
+                decoration: const BoxDecoration(
+                  gradient: AppColors.gradientPrimary,
+                  borderRadius:
+                      BorderRadius.vertical(bottom: Radius.circular(28)),
+                ),
+                child: SafeArea(
+                  bottom: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 28),
+                    child: Column(
+                      children: [
+                        const Row(
+                          children: [
+                            Text('마이페이지',
+                                style: TextStyle(
                                     color: Colors.white,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                        color: AppColors.primary,
-                                        width: 1.5),
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800)),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        meAsync.when(
+                          loading: () => const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 24),
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                  color: Colors.white),
+                            ),
+                          ),
+                          error: (e, _) => Padding(
+                            padding:
+                                const EdgeInsets.symmetric(vertical: 12),
+                            child: Text('내 정보를 불러오지 못했어요\n$e',
+                                style: const TextStyle(
+                                    color: Colors.white70)),
+                          ),
+                          data: (me) => Row(
+                            children: [
+                              Stack(
+                                children: [
+                                  Container(
+                                    width: 68, height: 68,
+                                    decoration: BoxDecoration(
+                                      color: Colors.white
+                                          .withValues(alpha: 0.2),
+                                      borderRadius:
+                                          BorderRadius.circular(22),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                          me.nickname.isNotEmpty
+                                              ? me.nickname[0]
+                                              : '?',
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 26,
+                                              fontWeight:
+                                                  FontWeight.w900)),
+                                    ),
                                   ),
-                                  child: const Icon(Icons.edit_rounded,
-                                      size: 12, color: AppColors.primary),
+                                ],
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(me.nickname,
+                                        style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w800)),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        Icon(Icons.location_on_rounded,
+                                            size: 14,
+                                            color: Colors.white
+                                                .withValues(alpha: 0.7)),
+                                        const SizedBox(width: 3),
+                                        Text(me.dongName ?? '동네 미인증',
+                                            style: TextStyle(
+                                                color: Colors.white
+                                                    .withValues(
+                                                        alpha: 0.7),
+                                                fontSize: 13)),
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(width: 16),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('서초동러버',
-                                    style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 20,
-                                        fontWeight: FontWeight.w800)),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Icon(Icons.location_on_rounded,
-                                        size: 14,
-                                        color: Colors.white
-                                            .withValues(alpha: 0.7)),
-                                    const SizedBox(width: 3),
-                                    Text('서초동',
-                                        style: TextStyle(
-                                            color: Colors.white
-                                                .withValues(alpha: 0.7),
-                                            fontSize: 13)),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                          GestureDetector(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 14, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                    color: Colors.white
-                                        .withValues(alpha: 0.25)),
-                              ),
-                              child: const Text('편집',
-                                  style: TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600)),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 20),
-
-                      // 통계
-                      Container(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.13),
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.15)),
                         ),
-                        child: const Row(
-                          children: [
-                            _StatItem(value: '12', label: '등록'),
-                            _StatDivider(),
-                            _StatItem(value: '7', label: '입찰'),
-                            _StatDivider(),
-                            _StatItem(value: '3', label: '낙찰'),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-
-          // 메뉴 섹션
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _SectionHeader(label: '거래 내역'),
-                  _MenuCard(items: [
-                    _MenuItemData(
-                      icon: Icons.inventory_2_outlined,
-                      iconColor: AppColors.primary,
-                      bgColor: AppColors.primaryLight,
-                      title: '내 등록 물품',
-                      onTap: () {},
-                    ),
-                    _MenuItemData(
-                      icon: Icons.gavel_rounded,
-                      iconColor: AppColors.success,
-                      bgColor: AppColors.successLight,
-                      title: '내 입찰 내역',
-                      onTap: () {},
-                    ),
-                    _MenuItemData(
-                      icon: Icons.emoji_events_rounded,
-                      iconColor: AppColors.orange,
-                      bgColor: AppColors.orangeLight,
-                      title: '내 낙찰 내역',
-                      onTap: () {},
-                    ),
-                  ]),
-                  const SizedBox(height: 16),
-                  _SectionHeader(label: '기타'),
-                  _MenuCard(items: [
-                    _MenuItemData(
-                      icon: Icons.flag_outlined,
-                      iconColor: AppColors.textSecondary,
-                      bgColor: AppColors.surfaceHigh,
-                      title: '신고 내역',
-                      onTap: () {},
-                    ),
-                    _MenuItemData(
-                      icon: Icons.location_on_outlined,
-                      iconColor: AppColors.textSecondary,
-                      bgColor: AppColors.surfaceHigh,
-                      title: '동네 재인증',
-                      onTap: () => context.push('/onboarding'),
-                    ),
-                  ]),
-                  const SizedBox(height: 16),
-                  _MenuCard(items: [
-                    _MenuItemData(
-                      icon: Icons.logout_rounded,
-                      iconColor: AppColors.live,
-                      bgColor: AppColors.liveLight,
-                      title: '로그아웃',
-                      titleColor: AppColors.live,
-                      onTap: () => _confirmLogout(context),
-                    ),
-                  ]),
-                  const SizedBox(height: 40),
-                ],
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _SectionHeader(label: '거래 내역'),
+                    _MenuCard(items: [
+                      _MenuItemData(
+                        icon: Icons.inventory_2_outlined,
+                        iconColor: AppColors.primary,
+                        bgColor: AppColors.primaryLight,
+                        title: '내 등록 물품',
+                        onTap: () {},
+                      ),
+                      _MenuItemData(
+                        icon: Icons.gavel_rounded,
+                        iconColor: AppColors.success,
+                        bgColor: AppColors.successLight,
+                        title: '내 입찰 내역',
+                        onTap: () {},
+                      ),
+                      _MenuItemData(
+                        icon: Icons.emoji_events_rounded,
+                        iconColor: AppColors.orange,
+                        bgColor: AppColors.orangeLight,
+                        title: '내 낙찰 내역',
+                        onTap: () {},
+                      ),
+                    ]),
+                    const SizedBox(height: 16),
+                    _SectionHeader(label: '기타'),
+                    _MenuCard(items: [
+                      _MenuItemData(
+                        icon: Icons.flag_outlined,
+                        iconColor: AppColors.textSecondary,
+                        bgColor: AppColors.surfaceHigh,
+                        title: '신고 내역',
+                        onTap: () {},
+                      ),
+                      _MenuItemData(
+                        icon: Icons.location_on_outlined,
+                        iconColor: AppColors.textSecondary,
+                        bgColor: AppColors.surfaceHigh,
+                        title: '동네 재인증',
+                        onTap: () => context.push('/onboarding'),
+                      ),
+                    ]),
+                    const SizedBox(height: 16),
+                    _MenuCard(items: [
+                      _MenuItemData(
+                        icon: Icons.logout_rounded,
+                        iconColor: AppColors.live,
+                        bgColor: AppColors.liveLight,
+                        title: '로그아웃',
+                        titleColor: AppColors.live,
+                        onTap: () => _confirmLogout(context, ref),
+                      ),
+                    ]),
+                    const SizedBox(height: 40),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 
-  void _confirmLogout(BuildContext context) {
+  void _confirmLogout(BuildContext context, WidgetRef ref) {
     showDialog(
       context: context,
       builder: (_) => AlertDialog(
@@ -231,9 +205,10 @@ class MyPageScreen extends StatelessWidget {
                 style: TextStyle(color: AppColors.textSecondary)),
           ),
           TextButton(
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(context);
-              context.go('/login');
+              await ref.read(authControllerProvider.notifier).logout();
+              if (context.mounted) context.go('/login');
             },
             child: const Text('로그아웃',
                 style: TextStyle(
@@ -242,44 +217,6 @@ class MyPageScreen extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _StatItem extends StatelessWidget {
-  final String value;
-  final String label;
-  const _StatItem({required this.value, required this.label});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        children: [
-          Text(value,
-              style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900)),
-          const SizedBox(height: 2),
-          Text(label,
-              style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.65),
-                  fontSize: 12)),
-        ],
-      ),
-    );
-  }
-}
-
-class _StatDivider extends StatelessWidget {
-  const _StatDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-        width: 1,
-        height: 32,
-        color: Colors.white.withValues(alpha: 0.2));
   }
 }
 

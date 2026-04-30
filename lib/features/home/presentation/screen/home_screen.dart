@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
-import '../../../../shared/mock/mock_data.dart';
 import '../../../../core/constants/app_colors.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../auction/data/auction_models.dart';
+import '../../../auction/presentation/provider/auction_providers.dart';
+import '../../../item/data/item_models.dart';
+import '../../../mypage/presentation/provider/user_providers.dart';
+import '../provider/home_providers.dart';
 
-class HomeScreen extends StatefulWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  State<HomeScreen> createState() => _HomeScreenState();
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends ConsumerState<HomeScreen> {
   final _formatter = NumberFormat('#,###');
-  String _selectedCategory = '전체';
 
   final _categories = [
     ('전체', Icons.grid_view_rounded),
@@ -26,12 +30,13 @@ class _HomeScreenState extends State<HomeScreen> {
     ('기타', Icons.more_horiz_rounded),
   ];
 
-  List<MockItem> get _filteredItems => _selectedCategory == '전체'
-      ? mockItems
-      : mockItems.where((e) => e.category == _selectedCategory).toList();
-
   @override
   Widget build(BuildContext context) {
+    final selectedCategory = ref.watch(selectedCategoryProvider);
+    final categoryId = kCategoryNameToId[selectedCategory];
+    final itemsAsync = ref.watch(neighborhoodItemsProvider(categoryId));
+    final meAsync = ref.watch(meProvider);
+
     final now = DateTime.now();
     final auctionStart =
         DateTime(now.year, now.month, now.day, AppConstants.auctionStartHour);
@@ -40,149 +45,186 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.bg,
-      body: CustomScrollView(
-        slivers: [
-          SliverAppBar(
-            floating: true,
-            backgroundColor: AppColors.surface,
-            surfaceTintColor: Colors.transparent,
-            title: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.location_on_rounded,
-                          size: 14, color: AppColors.primary),
-                      SizedBox(width: 4),
-                      Text('서초동',
-                          style: TextStyle(
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(neighborhoodItemsProvider);
+          ref.invalidate(meProvider);
+        },
+        child: CustomScrollView(
+          slivers: [
+            SliverAppBar(
+              floating: true,
+              backgroundColor: AppColors.surface,
+              surfaceTintColor: Colors.transparent,
+              title: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryLight,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.location_on_rounded,
+                            size: 14, color: AppColors.primary),
+                        const SizedBox(width: 4),
+                        Text(
+                          meAsync.value?.dongName ?? '동네 미인증',
+                          style: const TextStyle(
                               fontSize: 14,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.primary)),
-                    ],
+                              color: AppColors.primary),
+                        ),
+                      ],
+                    ),
                   ),
+                ],
+              ),
+              actions: [
+                IconButton(
+                  icon: const Icon(Icons.notifications_none_rounded,
+                      color: AppColors.textSecondary),
+                  onPressed: () {},
                 ),
               ],
             ),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.notifications_none_rounded,
-                    color: AppColors.textSecondary),
-                onPressed: () {},
-              ),
-            ],
-          ),
-
-          SliverToBoxAdapter(
-            child: Column(
-              children: [
-                // 배너
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                  child: isAuctionTime
-                      ? const _LiveBanner()
-                      : _CountdownBanner(duration: timeUntilAuction),
-                ),
-
-                // 카테고리
-                SizedBox(
-                  height: 52,
-                  child: ListView.separated(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 16, vertical: 6),
-                    itemCount: _categories.length,
-                    separatorBuilder: (_, __) => const SizedBox(width: 8),
-                    itemBuilder: (_, i) {
-                      final (name, icon) = _categories[i];
-                      final selected = name == _selectedCategory;
-                      return GestureDetector(
-                        onTap: () => setState(() => _selectedCategory = name),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 150),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 14, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? AppColors.primary
-                                : AppColors.surface,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
+            SliverToBoxAdapter(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                    child: isAuctionTime
+                        ? _LiveAuctionEntryBanner()
+                        : _CountdownBanner(duration: timeUntilAuction),
+                  ),
+                  SizedBox(
+                    height: 52,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 6),
+                      itemCount: _categories.length,
+                      separatorBuilder: (_, __) => const SizedBox(width: 8),
+                      itemBuilder: (_, i) {
+                        final (name, icon) = _categories[i];
+                        final selected = name == selectedCategory;
+                        return GestureDetector(
+                          onTap: () => ref
+                              .read(selectedCategoryProvider.notifier)
+                              .state = name,
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 150),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
                               color: selected
                                   ? AppColors.primary
-                                  : AppColors.border,
+                                  : AppColors.surface,
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: selected
+                                    ? AppColors.primary
+                                    : AppColors.border,
+                              ),
                             ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(icon,
-                                  size: 14,
-                                  color: selected
-                                      ? Colors.white
-                                      : AppColors.textSecondary),
-                              const SizedBox(width: 4),
-                              Text(name,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
+                            child: Row(
+                              children: [
+                                Icon(icon,
+                                    size: 14,
                                     color: selected
                                         ? Colors.white
-                                        : AppColors.textSecondary,
-                                  )),
-                            ],
+                                        : AppColors.textSecondary),
+                                const SizedBox(width: 4),
+                                Text(name,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: selected
+                                          ? Colors.white
+                                          : AppColors.textSecondary,
+                                    )),
+                              ],
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                ],
+              ),
+            ),
+            itemsAsync.when(
+              loading: () => const SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              error: (e, _) => SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text('물품을 불러오지 못했어요\n$e',
+                        textAlign: TextAlign.center,
+                        style:
+                            const TextStyle(color: AppColors.textSecondary)),
                   ),
                 ),
-                const SizedBox(height: 4),
-              ],
-            ),
-          ),
-
-          // 물품 그리드
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.72,
               ),
-              delegate: SliverChildBuilderDelegate(
-                (_, i) => _ItemCard(
-                  item: _filteredItems[i],
-                  formatter: _formatter,
-                  onTap: () =>
-                      context.push('/item/${_filteredItems[i].id}'),
-                ),
-                childCount: _filteredItems.length,
-              ),
+              data: (page) {
+                if (page.items.isEmpty) {
+                  return const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Text('오늘 등록된 물품이 없어요',
+                          style:
+                              TextStyle(color: AppColors.textSecondary)),
+                    ),
+                  );
+                }
+                return SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                  sliver: SliverGrid(
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 0.72,
+                    ),
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => _ItemCard(
+                        item: page.items[i],
+                        formatter: _formatter,
+                        onTap: () =>
+                            context.push('/item/${page.items[i].id}'),
+                      ),
+                      childCount: page.items.length,
+                    ),
+                  ),
+                );
+              },
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _LiveBanner extends StatefulWidget {
-  const _LiveBanner();
+class _LiveAuctionEntryBanner extends ConsumerStatefulWidget {
+  const _LiveAuctionEntryBanner();
 
   @override
-  State<_LiveBanner> createState() => _LiveBannerState();
+  ConsumerState<_LiveAuctionEntryBanner> createState() =>
+      _LiveAuctionEntryBannerState();
 }
 
-class _LiveBannerState extends State<_LiveBanner>
+class _LiveAuctionEntryBannerState
+    extends ConsumerState<_LiveAuctionEntryBanner>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
   late Animation<double> _pulse;
@@ -202,46 +244,76 @@ class _LiveBannerState extends State<_LiveBanner>
     super.dispose();
   }
 
+  AuctionTodayRow? _firstActive(List<AuctionTodayRow> rows) {
+    for (final r in rows) {
+      if (r.status == 'active') return r;
+    }
+    return null;
+  }
+
+  void _maybeOpenAuction(List<AuctionTodayRow> rows) {
+    final row = _firstActive(rows);
+    if (row == null || !mounted) return;
+    context.push('/auction/${row.id}');
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFFDC2626), Color(0xFFB91C1C)],
-        ),
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.live.withValues(alpha: 0.4),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          AnimatedBuilder(
-            animation: _pulse,
-            builder: (_, __) => Opacity(
-              opacity: _pulse.value,
-              child: Container(
-                width: 10, height: 10,
-                decoration: const BoxDecoration(
-                    color: Colors.white, shape: BoxShape.circle),
+    final auctions = ref.watch(todayAuctionsProvider);
+
+    Widget banner({VoidCallback? onTap}) => GestureDetector(
+          onTap: onTap,
+          child: Container(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                colors: [Color(0xFFDC2626), Color(0xFFB91C1C)],
               ),
+              borderRadius: BorderRadius.circular(16),
+              boxShadow: [
+                BoxShadow(
+                  color: AppColors.live.withValues(alpha: 0.4),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                AnimatedBuilder(
+                  animation: _pulse,
+                  builder: (_, __) => Opacity(
+                    opacity: _pulse.value,
+                    child: Container(
+                      width: 10,
+                      height: 10,
+                      decoration: const BoxDecoration(
+                          color: Colors.white, shape: BoxShape.circle),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Text('경매 진행 중!',
+                    style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15)),
+                const Spacer(),
+                Text(onTap != null ? '지금 참여하기 →' : '진행 중인 경매 확인 중…',
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.9), fontSize: 13)),
+              ],
             ),
           ),
-          const SizedBox(width: 10),
-          const Text('경매 진행 중!',
-              style: TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 15)),
-          const Spacer(),
-          const Text('지금 참여하기 →',
-              style: TextStyle(color: Colors.white70, fontSize: 13)),
-        ],
+        );
+
+    return auctions.when(
+      loading: () => banner(),
+      error: (_, __) => banner(),
+      data: (rows) => banner(
+        onTap: _firstActive(rows) != null
+            ? () => _maybeOpenAuction(rows)
+            : null,
       ),
     );
   }
@@ -310,7 +382,7 @@ class _CountdownBannerState extends State<_CountdownBanner> {
 }
 
 class _ItemCard extends StatelessWidget {
-  final MockItem item;
+  final ItemSummary item;
   final NumberFormat formatter;
   final VoidCallback onTap;
 
@@ -319,7 +391,8 @@ class _ItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isLive = item.status == 'active';
+    final isLive = item.status == 'auctioning';
+    final hasImage = item.images.isNotEmpty;
 
     return GestureDetector(
       onTap: onTap,
@@ -332,44 +405,38 @@ class _ItemCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 이미지
             Expanded(
               child: Stack(
                 children: [
                   ClipRRect(
                     borderRadius:
                         const BorderRadius.vertical(top: Radius.circular(19)),
-                    child: Image.network(
-                      item.images.first,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Container(
-                        color: AppColors.surfaceHigh,
-                        child: const Center(
-                          child: Icon(Icons.image_not_supported_rounded,
-                              color: AppColors.textTertiary, size: 32),
+                    child: hasImage
+                        ? Image.network(
+                            item.images.first,
+                            width: double.infinity,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) => _imageFallback(),
+                          )
+                        : _imageFallback(),
+                  ),
+                  if (item.queueOrder != null)
+                    Positioned(
+                      top: 10, left: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(8),
                         ),
+                        child: Text('${item.queueOrder}번째',
+                            style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600)),
                       ),
                     ),
-                  ),
-                  // 순서 배지
-                  Positioned(
-                    top: 10, left: 10,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text('${item.queueOrder}번째',
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600)),
-                    ),
-                  ),
-                  // LIVE 배지
                   if (isLive)
                     Positioned(
                       top: 10, right: 10,
@@ -393,8 +460,7 @@ class _ItemCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                  // 즉시낙찰 배지
-                  if (item.instantPrice != null)
+                  if (item.hasInstantPrice)
                     Positioned(
                       bottom: 10, right: 10,
                       child: Container(
@@ -420,8 +486,6 @@ class _ItemCard extends StatelessWidget {
                 ],
               ),
             ),
-
-            // 텍스트 영역
             Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -454,4 +518,12 @@ class _ItemCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _imageFallback() => Container(
+        color: AppColors.surfaceHigh,
+        child: const Center(
+          child: Icon(Icons.image_not_supported_rounded,
+              color: AppColors.textTertiary, size: 32),
+        ),
+      );
 }
