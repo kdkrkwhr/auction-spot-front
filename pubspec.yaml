@@ -1,0 +1,55 @@
+name: auction_spot
+description: 동네 기반 실시간 경매 플랫폼
+
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 상태 관리
+  flutter_riverpod: ^2.5.1
+  riverpod_annotation: ^2.3.5
+
+  # 네비게이션
+  go_router: ^13.2.0
+
+  # HTTP
+  dio: ^5.4.3
+
+  # 토큰 저장
+  flutter_secure_storage: ^9.0.0
+
+  # 위치 (GPS)
+  geolocator: ^11.0.0
+
+  # 이미지
+  image_picker: ^1.1.2
+  cached_network_image: ^3.3.1
+
+  # 웹소켓
+  web_socket_channel: ^2.4.0
+
+  # 푸시 알림
+  firebase_core: ^2.30.1
+  firebase_messaging: ^14.9.2
+
+  # 날짜 처리
+  intl: ^0.19.0
+
+  # 기타 UI
+  shimmer: ^3.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+  build_runner: ^2.4.9
+  riverpod_generator: ^2.4.0
+
+flutter:
+  uses-material-design: true
