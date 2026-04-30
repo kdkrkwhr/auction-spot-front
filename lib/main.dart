@@ -1,11 +1,14 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'core/router/app_router.dart';
 import 'core/constants/app_colors.dart';
 
-void main() {
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await _initFirebase();
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
     statusBarIconBrightness: Brightness.light,
@@ -13,6 +16,16 @@ void main() {
     systemNavigationBarIconBrightness: Brightness.light,
   ));
   runApp(const ProviderScope(child: AuctionSpotApp()));
+}
+
+Future<void> _initFirebase() async {
+  try {
+    await Firebase.initializeApp();
+  } catch (e) {
+    if (kDebugMode) {
+      debugPrint('Firebase.initializeApp 건너뜀: $e');
+    }
+  }
 }
 
 class AuctionSpotApp extends ConsumerWidget {

@@ -1,8 +1,21 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+
 class AppConstants {
   // API
-  static const String baseUrl = 'https://api.auctionspot.co.kr/api/v1';
-  static const String cdnBaseUrl = 'https://cdn.auctionspot.co.kr';
-  static const String wsUrl = 'wss://api.auctionspot.co.kr/ws';
+  // Android 에뮬레이터는 호스트 PC 의 localhost 를 10.0.2.2 로 매핑한다.
+  // Web/iOS/desktop 은 localhost 그대로 사용한다.
+  static String get _apiHost {
+    if (kIsWeb) return 'localhost';
+    try {
+      if (Platform.isAndroid) return '10.0.2.2';
+    } catch (_) {}
+    return 'localhost';
+  }
+
+  static String get baseUrl => 'http://$_apiHost:8080/api/v1';
+  static String get wsUrl => 'ws://$_apiHost:8080/ws';
+  static const String cdnBaseUrl = '';
 
   // 경매 정책
   static const int registrationStartHour = 12;

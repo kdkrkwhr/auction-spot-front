@@ -1,28 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import '../../../../core/constants/app_colors.dart';
+import '../../../../core/network/api_exception.dart';
+import '../../../mypage/presentation/provider/user_providers.dart';
+import '../../../report/data/report_models.dart';
+import '../../../report/data/report_repository.dart';
+import '../../data/chat_models.dart';
+import '../provider/chat_providers.dart';
 
-class ChatRoomScreen extends StatefulWidget {
+class ChatRoomScreen extends ConsumerStatefulWidget {
   final int roomId;
   const ChatRoomScreen({super.key, required this.roomId});
 
   @override
-  State<ChatRoomScreen> createState() => _ChatRoomScreenState();
+  ConsumerState<ChatRoomScreen> createState() => _ChatRoomScreenState();
 }
 
-class _ChatRoomScreenState extends State<ChatRoomScreen> {
+class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   final _msgCtrl = TextEditingController();
   final _scrollCtrl = ScrollController();
-  final _myId = 999;
-
-  final _messages = [
-    _MockMessage(senderId: 1, text: '안녕하세요! 낙찰 감사합니다 😊',
-        time: DateTime.now().subtract(const Duration(minutes: 10))),
-    _MockMessage(senderId: 999, text: '안녕하세요! 직거래 언제 가능하세요?',
-        time: DateTime.now().subtract(const Duration(minutes: 8))),
-    _MockMessage(senderId: 1, text: '내일 오후 2시에 서초역 1번 출구 가능하세요?',
-        time: DateTime.now().subtract(const Duration(minutes: 5))),
-  ];
 
   @override
   void dispose() {
@@ -33,20 +30,33 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final remaining = DateTime.now()
-        .add(const Duration(hours: 20))
-        .difference(DateTime.now());
+    final messagesAsync =
+        ref.watch(chatRoomControllerProvider(widget.roomId));
+    final meAsync = ref.watch(meProvider);
+    final myId = meAsync.value?.id;
+
+    final partnerInfo = ref.watch(chatRoomsProvider).maybeWhen(
+          data: (rooms) {
+            try {
+              return rooms.firstWhere((r) => r.id == widget.roomId);
+            } catch (_) {
+              return null;
+            }
+          },
+          orElse: () => null,
+        );
 
     return Scaffold(
       backgroundColor: AppColors.bg,
       appBar: AppBar(
-        title: const Column(
+        title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('아이폰 14 128GB',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
-            Text('서초동판매왕',
-                style: TextStyle(
+            Text(partnerInfo?.item.title ?? '채팅',
+                style: const TextStyle(
+                    fontSize: 15, fontWeight: FontWeight.w700)),
+            Text(partnerInfo?.partnerNickname ?? '',
+                style: const TextStyle(
                     fontSize: 12, color: AppColors.textSecondary)),
           ],
         ),
@@ -54,83 +64,52 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
           IconButton(
             icon: const Icon(Icons.flag_outlined,
                 color: AppColors.textSecondary),
-            onPressed: _showReportSheet,
+            onPressed: () =>
+                _showReportSheet(partnerInfo?.partnerUserId ?? 0),
           ),
         ],
       ),
       body: Column(
         children: [
-          // 낙찰 정보 배너
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: const BoxDecoration(
-              color: AppColors.primaryLight,
-              border:
-                  Border(bottom: BorderSide(color: AppColors.border)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(6),
-                  decoration: BoxDecoration(
-                    gradient: AppColors.gradientPrimary,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: const Icon(Icons.gavel_rounded,
-                      size: 14, color: Colors.white),
-                ),
-                const SizedBox(width: 10),
-                const Text('낙찰가',
-                    style: TextStyle(
-                        fontSize: 13,
-                        color: AppColors.textSecondary)),
-                const SizedBox(width: 6),
-                const Text('340,000원',
-                    style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary)),
-                const Spacer(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.orangeLight,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                        color: AppColors.orange.withValues(alpha: 0.3)),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.timer_outlined,
-                          size: 12, color: AppColors.orange),
-                      const SizedBox(width: 4),
-                      Text('${remaining.inHours}시간 후 종료',
-                          style: const TextStyle(
-                              fontSize: 12,
-                              color: AppColors.orange,
-                              fontWeight: FontWeight.w600)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 메시지 목록
+          if (partnerInfo?.closedAt != null)
+            _ClosingBanner(closedAt: partnerInfo!.closedAt!),
           Expanded(
-            child: ListView.builder(
-              controller: _scrollCtrl,
-              padding: const EdgeInsets.symmetric(
-                  horizontal: 16, vertical: 12),
-              itemCount: _messages.length,
-              itemBuilder: (_, i) => _MessageBubble(
-                message: _messages[i],
-                isMe: _messages[i].senderId == _myId,
+            child: messagesAsync.when(
+              loading: () =>
+                  const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text('메시지를 불러오지 못했어요\n$e',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: AppColors.textSecondary)),
+                ),
               ),
+              data: (messages) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (_scrollCtrl.hasClients) {
+                    _scrollCtrl.jumpTo(
+                        _scrollCtrl.position.maxScrollExtent);
+                  }
+                });
+                return ListView.builder(
+                  controller: _scrollCtrl,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 16, vertical: 12),
+                  itemCount: messages.length,
+                  itemBuilder: (_, i) => _MessageBubble(
+                    message: messages[i],
+                    isMe: messages[i].senderId == myId,
+                    partnerInitial:
+                        partnerInfo?.partnerNickname.isNotEmpty == true
+                            ? partnerInfo!.partnerNickname[0]
+                            : '?',
+                  ),
+                );
+              },
             ),
           ),
-
-          // 입력창
           Container(
             padding: EdgeInsets.only(
               left: 12, right: 8, top: 10,
@@ -182,49 +161,111 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
     );
   }
 
-  void _sendMessage() {
-    if (_msgCtrl.text.trim().isEmpty) return;
-    setState(() {
-      _messages.add(_MockMessage(
-        senderId: _myId,
-        text: _msgCtrl.text.trim(),
-        time: DateTime.now(),
-      ));
-      _msgCtrl.clear();
-    });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOut,
+  Future<void> _sendMessage() async {
+    final text = _msgCtrl.text.trim();
+    if (text.isEmpty) return;
+    final ok = await ref
+        .read(chatRoomControllerProvider(widget.roomId).notifier)
+        .send(text);
+    if (!ok) {
+      final err =
+          ref.read(chatRoomControllerProvider(widget.roomId)).error;
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(err is ApiException ? err.message : '전송 실패'),
+          ),
         );
       }
-    });
+      return;
+    }
+    _msgCtrl.clear();
+    ref.invalidate(chatRoomsProvider);
   }
 
-  void _showReportSheet() {
+  void _showReportSheet(int partnerUserId) {
+    if (partnerUserId == 0) return;
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
-      builder: (_) => const _ReportSheet(),
+      builder: (_) => _ReportSheet(targetUserId: partnerUserId),
     );
   }
 }
 
-class _MockMessage {
-  final int senderId;
-  final String text;
-  final DateTime time;
-  _MockMessage(
-      {required this.senderId, required this.text, required this.time});
+class _ClosingBanner extends StatelessWidget {
+  final DateTime closedAt;
+  const _ClosingBanner({required this.closedAt});
+
+  @override
+  Widget build(BuildContext context) {
+    final remaining = closedAt.difference(DateTime.now());
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: const BoxDecoration(
+        color: AppColors.primaryLight,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              gradient: AppColors.gradientPrimary,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Icon(Icons.gavel_rounded,
+                size: 14, color: Colors.white),
+          ),
+          const SizedBox(width: 10),
+          const Text('낙찰 채팅',
+              style: TextStyle(
+                  fontSize: 13, color: AppColors.textSecondary)),
+          const Spacer(),
+          Container(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppColors.orangeLight,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                  color: AppColors.orange.withValues(alpha: 0.3)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.timer_outlined,
+                    size: 12, color: AppColors.orange),
+                const SizedBox(width: 4),
+                Text(
+                  remaining.isNegative
+                      ? '거래 종료'
+                      : remaining.inHours > 0
+                          ? '${remaining.inHours}시간 후 종료'
+                          : '${remaining.inMinutes}분 후 종료',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.orange,
+                      fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _MessageBubble extends StatelessWidget {
-  final _MockMessage message;
+  final ChatMessage message;
   final bool isMe;
-  const _MessageBubble({required this.message, required this.isMe});
+  final String partnerInitial;
+  const _MessageBubble({
+    required this.message,
+    required this.isMe,
+    required this.partnerInitial,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -242,9 +283,9 @@ class _MessageBubble extends StatelessWidget {
                 gradient: AppColors.gradientPrimary,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Center(
-                child: Text('판',
-                    style: TextStyle(
+              child: Center(
+                child: Text(partnerInitial,
+                    style: const TextStyle(
                         color: Colors.white,
                         fontSize: 12,
                         fontWeight: FontWeight.w800)),
@@ -277,7 +318,7 @@ class _MessageBubble extends StatelessWidget {
                   ),
                 ),
                 child: Text(
-                  message.text,
+                  message.message,
                   style: TextStyle(
                       color: isMe
                           ? Colors.white
@@ -288,7 +329,7 @@ class _MessageBubble extends StatelessWidget {
               ),
               const SizedBox(height: 3),
               Text(
-                DateFormat('HH:mm').format(message.time),
+                DateFormat('HH:mm').format(message.createdAt.toLocal()),
                 style: const TextStyle(
                     fontSize: 11, color: AppColors.textTertiary),
               ),
@@ -300,28 +341,47 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
-class _ReportSheet extends StatefulWidget {
-  const _ReportSheet();
+class _ReportSheet extends ConsumerStatefulWidget {
+  final int targetUserId;
+  const _ReportSheet({required this.targetUserId});
 
   @override
-  State<_ReportSheet> createState() => _ReportSheetState();
+  ConsumerState<_ReportSheet> createState() => _ReportSheetState();
 }
 
-class _ReportSheetState extends State<_ReportSheet> {
-  String _selected = 'no_show';
+class _ReportSheetState extends ConsumerState<_ReportSheet> {
+  ReportReason _selected = ReportReason.noShow;
   final _detailCtrl = TextEditingController();
-
-  final _reasons = {
-    'no_show': '거래 불발 (연락 두절)',
-    'fake_item': '허위 매물',
-    'inappropriate_chat': '부적절한 채팅',
-    'other': '기타',
-  };
+  bool _busy = false;
 
   @override
   void dispose() {
     _detailCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await ref.read(reportRepositoryProvider).create(
+            targetUserId: widget.targetUserId,
+            reason: _selected,
+            detail: _detailCtrl.text.trim(),
+          );
+      if (!mounted) return;
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('신고가 접수됐습니다. 검토 후 처리됩니다.')),
+      );
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   @override
@@ -361,11 +421,10 @@ class _ReportSheetState extends State<_ReportSheet> {
               ],
             ),
             const SizedBox(height: 20),
-
-            ..._reasons.entries.map((e) {
-              final selected = _selected == e.key;
+            ...ReportReason.values.map((reason) {
+              final selected = _selected == reason;
               return GestureDetector(
-                onTap: () => setState(() => _selected = e.key),
+                onTap: () => setState(() => _selected = reason),
                 child: Container(
                   margin: const EdgeInsets.only(bottom: 8),
                   padding: const EdgeInsets.symmetric(
@@ -384,7 +443,7 @@ class _ReportSheetState extends State<_ReportSheet> {
                   child: Row(
                     children: [
                       Expanded(
-                        child: Text(e.value,
+                        child: Text(reason.label,
                             style: TextStyle(
                               fontWeight: selected
                                   ? FontWeight.w700
@@ -402,7 +461,6 @@ class _ReportSheetState extends State<_ReportSheet> {
                 ),
               );
             }),
-
             const SizedBox(height: 8),
             TextField(
               controller: _detailCtrl,
@@ -431,27 +489,23 @@ class _ReportSheetState extends State<_ReportSheet> {
             ),
             const SizedBox(height: 16),
             GestureDetector(
-              onTap: () {
-                Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('신고가 접수됐습니다. 검토 후 처리됩니다.'),
+              onTap: _busy ? null : _submit,
+              child: Opacity(
+                opacity: _busy ? 0.6 : 1.0,
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  decoration: BoxDecoration(
+                    color: AppColors.live,
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                );
-              },
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                decoration: BoxDecoration(
-                  color: AppColors.live,
-                  borderRadius: BorderRadius.circular(14),
+                  child: Text(_busy ? '접수 중...' : '신고 접수',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 15)),
                 ),
-                child: const Text('신고 접수',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 15)),
               ),
             ),
           ],
