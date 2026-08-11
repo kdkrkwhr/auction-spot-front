@@ -22,7 +22,7 @@ class AppConstants {
   static const int registrationEndHour = 18;
   static const int auctionStartHour = 19;
   static const int auctionEndHour = 21;
-  static const int maxItemsPerDay = 3;
+  static const int maxItemsPerDay = 24;
   static const int minStartPrice = 1000;
   static const int minBidUnit = 500;
   static const int auctionDurationSeconds = 300;   // 5분
